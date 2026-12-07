@@ -24,15 +24,32 @@ https://ethara-inventory-system-six.vercel.app/
 
 **Backend API**
 
-https://REPLACE-ME-API-URL
+https://ethara-inventory-api-wi5a.onrender.com
 
 **Swagger Documentation**
 
-https://REPLACE-ME-API-URL/api/docs
+https://ethara-inventory-api-wi5a.onrender.com/api/docs
 
 **Docker Hub**
 
 https://hub.docker.com/repository/docker/mani54/ethara-inventory-backend/general
+
+<details>
+<summary><b>How the live demo is run</b></summary>
+
+| Part | Service | Notes |
+|---|---|---|
+| Frontend | Vercel | Static React build with SPA rewrites and security headers |
+| API | Render (free, Docker) | Kept awake by two independent uptime pings that never touch the database |
+| Database | Neon PostgreSQL | Serverless, scales to zero when idle |
+| Monitoring | GitHub Actions + UptimeRobot | Failure emails; twice-daily end-to-end check |
+
+The demo has no login, so writes are rate limited per IP and the data resets weekly.
+If the API has been idle for a long time, the first load can take up to a minute: the
+UI shows a "waking up the server" banner and retries automatically instead of failing.
+Full runbook, decisions and trade-offs: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+</details>
 
 **GitHub Repository**
 
@@ -63,7 +80,7 @@ The backend is implemented with FastAPI using a layered architecture consisting 
 
 The frontend is built using React and Vite, leveraging TanStack Query for asynchronous server state management, React Hook Form with Zod validation for forms, and Tailwind CSS for a responsive user interface.
 
-The entire application is containerized using multi-stage Docker builds and orchestrated locally with Docker Compose. Continuous Integration is provided through GitHub Actions, while production runs on Northflank (backend container), Neon (PostgreSQL) and Vercel (frontend). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full deployment runbook and the reasoning behind each choice.
+The entire application is containerized using multi-stage Docker builds and orchestrated locally with Docker Compose. Continuous Integration is provided through GitHub Actions, while production runs on Render (backend container), Neon (PostgreSQL) and Vercel (frontend). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full deployment runbook and the reasoning behind each choice.
 
 ---
 
@@ -190,7 +207,7 @@ Beyond the functional requirements, the project includes several engineering pra
          ┌──────────────┴──────────────┐
          │                             │
          ▼                             ▼
-   Vercel Deployment           Northflank Deployment
+   Vercel Deployment             Render Deployment
      (React Frontend)            (FastAPI Backend)
          │                             │
          └──────────────┬──────────────┘
@@ -368,7 +385,7 @@ This simplifies frontend integration while maintaining predictable API contracts
 | Docker Compose | Local orchestration |
 | Nginx | Production frontend server |
 | GitHub Actions | Continuous Integration |
-| Northflank | Backend hosting (always-on container) |
+| Render | Backend hosting (Docker, kept warm by uptime pings) |
 | Neon | Serverless PostgreSQL |
 | Vercel | Frontend hosting |
 | Docker Hub | Image registry |
@@ -573,7 +590,7 @@ All endpoints are versioned under
 Interactive documentation is available at
 
 ```
-https://REPLACE-ME-API-URL/api/docs
+https://ethara-inventory-api-wi5a.onrender.com/api/docs
 ```
 
 ---
@@ -841,7 +858,7 @@ VITE_API_URL=http://localhost:8000/api/v1
 Production example
 
 ```env
-VITE_API_URL=https://REPLACE-ME-API-URL/api/v1
+VITE_API_URL=https://ethara-inventory-api-wi5a.onrender.com/api/v1
 ```
 
 ---
@@ -999,12 +1016,12 @@ https://ethara-inventory-system-six.vercel.app
 
 Platform
 
-Northflank (always-on Docker container)
+Render (Docker web service, free tier)
 
 Deployment
 
 ```
-https://REPLACE-ME-API-URL
+https://ethara-inventory-api-wi5a.onrender.com
 ```
 
 ---
@@ -1050,7 +1067,7 @@ GitHub Repository
 
         ▼
 
-Northflank (Backend)
+Render (Backend)
 
         │
 
@@ -1364,11 +1381,11 @@ https://ethara-inventory-system-six.vercel.app
 
 Backend
 
-https://REPLACE-ME-API-URL
+https://ethara-inventory-api-wi5a.onrender.com
 
 Swagger
 
-https://REPLACE-ME-API-URL/api/docs
+https://ethara-inventory-api-wi5a.onrender.com/api/docs
 
 Docker Hub
 
@@ -1395,7 +1412,7 @@ https://hub.docker.com/repository/docker/mani54/ethara-inventory-backend/general
 - ✅ CI pipeline
 - ✅ GitHub repository
 - ✅ Docker Hub image
-- ✅ Northflank + Neon deployment
+- ✅ Render + Neon deployment
 - ✅ Vercel deployment
 - ✅ Swagger documentation
 - ✅ Production-ready README
