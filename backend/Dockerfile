@@ -67,7 +67,7 @@ HEALTHCHECK \
     --timeout=5s \
     --start-period=20s \
     --retries=3 \
-    CMD curl --fail "http://localhost:${PORT:-8000}/api/health/ready" || exit 1
+    CMD curl --fail "http://localhost:${PORT:-8000}/api/health/live" || exit 1
 
 # RUN_MIGRATIONS=true (default) migrates on start: fine for one instance. With
 # several replicas set it to false and migrate once from CI instead.

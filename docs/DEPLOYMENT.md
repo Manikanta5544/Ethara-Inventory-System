@@ -10,9 +10,9 @@ steps to deploy it from scratch. Read the decisions once, then follow the steps.
         │  HTTPS
         ▼
  ┌─────────────────┐   VITE_API_URL    ┌────────────────────────────┐
- │ Vercel (static) │ ────────────────▶ │ Northflank service         │
+ │ Vercel (static) │ ────────────────▶ │ Render web service (free)  │
  │ React SPA       │   REST /api/v1    │ Docker: FastAPI + uvicorn  │
- └─────────────────┘                   │ always-on, 1 instance      │
+ └─────────────────┘                   │ kept awake by uptime pings │
                                        └─────────────┬──────────────┘
                                                      │ psycopg2, TLS
                                                      ▼
@@ -21,15 +21,15 @@ steps to deploy it from scratch. Read the decisions once, then follow the steps.
                                        │ region: Singapore          │
                                        └────────────────────────────┘
 
- GitHub Actions: CI (tests, migrations, container smoke test) · uptime check
- every 30 min · weekly demo-data reset.
+ GitHub Actions: CI (tests, migrations, container smoke test) · keep-warm ping
+ every 10 min + UptimeRobot · deep check twice a day · weekly demo-data reset.
 ```
 
 ## 2. Decisions and the reasoning behind them
 
 | Decision | Choice | Why | Rejected |
 |---|---|---|---|
-| Backend host | **Northflank** free service, Docker | Always-on (no cold start for the flagship demo). The repo already ships a hardened Dockerfile and health checks. Row locking and connection pooling are designed for a long-lived process. | Render free (sleeps; its free Postgres expires after 30 days). Fly.io (no free tier). Cloud Run (card, cold starts, free quota priced on US regions). Cloudflare Workers (not a fit for SQLAlchemy + psycopg2). |
+| Backend host | **Render** free web service, Docker | No card needed. One service running 24/7 uses 744 of the 750 free hours a month, and pings keep it from sleeping. The repo already ships a hardened Dockerfile. Its old problem (the free Postgres expiring after 30 days) is gone because the database moved to Neon. | Northflank (sign-ups disabled, card required). Fly.io (needs a card). Cloud Run (card). Koyeb (card, sleeps after 1 h). Cloudflare Workers (not a fit for SQLAlchemy + psycopg2). |
 | Database | **Neon** Postgres, Singapore | Free tier never expires. It scales to zero when idle and wakes in about a second. Plain Postgres, so nothing is locked to a vendor. Singapore is the nearest region to India. | Supabase (free projects pause after 7 days idle). Render Postgres (expires). |
 | Frontend | **Vercel** | Static SPA on a CDN, no sleeping. | none |
 | Connections | App uses Neon's **pooled** host; Alembic uses the **direct** host (`DIRECT_DATABASE_URL`) | Poolers are for application traffic; DDL belongs on a direct connection. | One URL for everything |
@@ -37,11 +37,11 @@ steps to deploy it from scratch. Read the decisions once, then follow the steps.
 | Concurrency | Row locks (`SELECT … FOR UPDATE`) taken in ascending id order, order row locked before cancel/delete | Prevents overselling, double stock restore and deadlocks. Proven by tests against real Postgres in CI. | Optimistic retries |
 | Public writes | No login; **per-IP write rate limit** + weekly data reset | A public demo needs frictionless clicking. The limiter bounds abuse; the reset heals the data. Authentication is a documented next step. | JWT/RBAC now (out of scope for the demo) |
 | Config safety | App refuses to start in production with localhost CORS or placeholder DB credentials | A misconfigured deploy fails loudly instead of serving broken CORS. | Silent defaults |
-| Probes | Readiness `/api/health/ready` (checks DB); liveness `/api/health/live` (no DB) | A database blip stops traffic but does not restart the container. | Single probe |
+| Probes and pings | Platform health check and keep-warm pings use `/api/health/live` (no DB). `/api/health/ready` (checks DB) is only for deep checks. | Pinging the database every few minutes would keep Neon awake 24/7 and exhaust its free compute hours. A DB blip also must not restart the container. | One probe for everything |
 
 ## 3. Deploy step by step
 
-Accounts needed: GitHub, Neon, Northflank, Vercel. Placeholders look like `<THIS>`.
+Accounts needed: GitHub, Neon, Render, Vercel, UptimeRobot (all free, no card). Placeholders look like `<THIS>`.
 
 ### Step 1: Create the database (Neon)
 
@@ -64,13 +64,14 @@ python -m scripts.seed
 
 Expected last line: `Seeded 24 products (7 low stock), 12 customers, 34 orders.`
 
-### Step 3: Deploy the API (Northflank)
+### Step 3: Deploy the API (Render)
 
-1. Create a project, pick the region closest to India that is offered.
-2. **Add service → Combined service** (build and run from Git). Connect this repository.
-3. Build: **Dockerfile**, Dockerfile path `/backend/Dockerfile`, build context `/backend`.
-4. Networking: port **8000**, protocol **HTTP**, publicly exposed.
-5. Runtime environment variables (mark the two URLs as secrets):
+Render's free web service is the backend host. Use **one** free web service in the workspace: all free services share 750 hours a month, and one service running 24/7 already uses 744. Suspend or delete any other free Render services first, or Render suspends them all when the hours run out.
+
+1. Open the existing API service (or **New → Web Service** from this repo). Language/runtime **Docker**.
+2. Dockerfile path `backend/Dockerfile`, Docker build context directory `backend`. Instance type **Free**. Region: the closest to Singapore that is offered.
+3. **Health Check Path:** `/api/health/live`. Do not use `/ready`; that queries the database on every check and keeps Neon awake.
+4. Environment variables (mark the two URLs as secrets):
 
    | Variable | Value |
    |---|---|
@@ -82,12 +83,20 @@ Expected last line: `Seeded 24 products (7 low stock), 12 customers, 34 orders.`
    | `RUN_MIGRATIONS` | `true` |
    | `LOG_LEVEL` | `INFO` |
 
-6. Health checks: readiness HTTP `/api/health/ready` on 8000; liveness HTTP `/api/health/live` on 8000.
-7. Resources: choose the free plan. One instance only.
-8. Deploy. Copy the public URL → `<API_URL>` (no trailing slash).
+   Render injects `PORT` itself; the container entrypoint already listens on it.
+5. Delete any old Render Postgres attached to the service (it expired anyway), then **Manual Deploy → Deploy latest commit**. Copy the public URL → `<API_URL>`.
 
-If the service crashes at start, read its logs first. A `Unsafe production configuration`
+If the service crashes at start, read its logs first. An `Unsafe production configuration`
 message means `FRONTEND_URL` or `DATABASE_URL` is wrong. This is the guard doing its job.
+
+### Step 3b: Keep it awake (two independent pingers)
+
+A free Render service sleeps after 15 minutes without traffic and takes about a minute to wake.
+
+1. **UptimeRobot** (free, no card): add an HTTP(s) monitor on `<API_URL>/api/health/live`, interval 5 minutes, with email alerts.
+2. **GitHub Actions:** the `Uptime check` workflow pings the same URL every 10 minutes. Set the repository variables in Step 5.
+
+If both pingers fail, the first visit is slow (about a minute) but it still works.
 
 ### Step 4: Point the frontend at the API (Vercel)
 
@@ -103,7 +112,7 @@ Repository **Settings → Secrets and variables → Actions**:
 - Secret: `DATABASE_URL_DIRECT` = `<DIRECT_URL>`.
 
 Then open **Actions → Uptime check → Run workflow** once to prove it is green.
-A failing run emails you, so you hear about an outage before a recruiter does.
+A failing deep check emails you, so you hear about an outage before a recruiter does.
 
 ### Step 6: Verify (all must pass)
 
@@ -135,10 +144,10 @@ Commit when `grep` finds nothing.
 
 ## 4. Operations
 
-- **Deploy:** push to `main`. CI must pass first; Northflank and Vercel build from Git.
-- **Roll back:** redeploy the previous successful build from the Northflank or Vercel dashboard. Migrations here are additive; if you ship a destructive one, plan a manual downgrade.
-- **Rotate the DB password:** reset it in Neon, update `DATABASE_URL` and `DIRECT_DATABASE_URL` in Northflank and `DATABASE_URL_DIRECT` in GitHub, redeploy.
-- **Logs:** structured JSON with a request id (`X-Request-ID` response header), visible in the Northflank log view.
+- **Deploy:** push to `main`. CI must pass first; Render and Vercel build from Git.
+- **Roll back:** redeploy a previous successful deploy from the Render or Vercel dashboard. Migrations here are additive; if you ship a destructive one, plan a manual downgrade.
+- **Rotate the DB password:** reset it in Neon, update `DATABASE_URL` and `DIRECT_DATABASE_URL` in Render and `DATABASE_URL_DIRECT` in GitHub, redeploy.
+- **Logs:** structured JSON with a request id (`X-Request-ID` response header), visible in the Render log view.
 - **Reset data:** Actions → **Reset demo data** (also runs weekly, Sunday 22:00 UTC).
 - **Neon wake-up:** after 5 idle minutes the first query takes about a second longer. `pool_pre_ping` and a 15 s connect timeout absorb it.
 
@@ -151,12 +160,14 @@ Everything above assumes **one instance**. With more than one replica:
 
 ## 5. Fallback: same image on another host
 
-The Docker image is host-independent. If Northflank's free tier changes, deploy `backend/` to
-Google Cloud Run (same environment variables, port from `$PORT`) or any Docker host and only
+The Docker image is host-independent. If Render's free tier changes, or you add a card, deploy `backend/` to
+Fly.io, Google Cloud Run or any Docker host (same environment variables, port from `$PORT`) and only
 update `API_URL` / `VITE_API_URL` and `FRONTEND_URL`. Nothing else changes.
 
 ## 6. Known limitations
 
 - **No authentication.** Anyone with the URL can read and write. This is deliberate for a public demo, and it is mitigated, not solved, by the rate limit and weekly reset. JWT and role-based access are the next feature.
 - **In-memory rate limiter**, correct for one instance only (see Scaling out).
-- **Free-tier limits change.** Re-check Northflank's and Neon's current free limits before relying on them for anything beyond a portfolio demo.
+- **Render free tier:** the filesystem is ephemeral (the app writes nothing to disk), Render may restart free services at any time, and if the monthly hours or bandwidth run out all free services in the workspace are suspended until the next month.
+- **Neon free tier:** it has a monthly compute-hour allowance, which is why keep-warm pings avoid the database.
+- **Free-tier limits change.** Re-check Render's and Neon's current free limits before relying on them for anything beyond a portfolio demo.

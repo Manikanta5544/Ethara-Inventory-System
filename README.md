@@ -63,7 +63,7 @@ The backend is implemented with FastAPI using a layered architecture consisting 
 
 The frontend is built using React and Vite, leveraging TanStack Query for asynchronous server state management, React Hook Form with Zod validation for forms, and Tailwind CSS for a responsive user interface.
 
-The entire application is containerized using multi-stage Docker builds and orchestrated locally with Docker Compose. Continuous Integration is provided through GitHub Actions, while production runs on Northflank (backend container), Neon (PostgreSQL) and Vercel (frontend). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full deployment runbook and the reasoning behind each choice.
+The entire application is containerized using multi-stage Docker builds and orchestrated locally with Docker Compose. Continuous Integration is provided through GitHub Actions, while production runs on Render (backend container), Neon (PostgreSQL) and Vercel (frontend). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full deployment runbook and the reasoning behind each choice.
 
 ---
 
@@ -190,7 +190,7 @@ Beyond the functional requirements, the project includes several engineering pra
          ┌──────────────┴──────────────┐
          │                             │
          ▼                             ▼
-   Vercel Deployment           Northflank Deployment
+   Vercel Deployment             Render Deployment
      (React Frontend)            (FastAPI Backend)
          │                             │
          └──────────────┬──────────────┘
@@ -368,7 +368,7 @@ This simplifies frontend integration while maintaining predictable API contracts
 | Docker Compose | Local orchestration |
 | Nginx | Production frontend server |
 | GitHub Actions | Continuous Integration |
-| Northflank | Backend hosting (always-on container) |
+| Render | Backend hosting (Docker, kept warm by uptime pings) |
 | Neon | Serverless PostgreSQL |
 | Vercel | Frontend hosting |
 | Docker Hub | Image registry |
@@ -999,7 +999,7 @@ https://ethara-inventory-system-six.vercel.app
 
 Platform
 
-Northflank (always-on Docker container)
+Render (Docker web service, free tier)
 
 Deployment
 
@@ -1050,7 +1050,7 @@ GitHub Repository
 
         ▼
 
-Northflank (Backend)
+Render (Backend)
 
         │
 
@@ -1395,7 +1395,7 @@ https://hub.docker.com/repository/docker/mani54/ethara-inventory-backend/general
 - ✅ CI pipeline
 - ✅ GitHub repository
 - ✅ Docker Hub image
-- ✅ Northflank + Neon deployment
+- ✅ Render + Neon deployment
 - ✅ Vercel deployment
 - ✅ Swagger documentation
 - ✅ Production-ready README
