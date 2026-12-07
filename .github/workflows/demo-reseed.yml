@@ -1,0 +1,40 @@
+name: Reset demo data
+
+# Puts the live demo database back to its clean seeded state, so recruiters
+# always find a populated app even after others have edited or deleted data.
+# Runs weekly (Sunday 22:00 UTC = Monday 03:30 IST) and on demand.
+#
+# Requires the repository secret DATABASE_URL_DIRECT: the Neon *direct*
+# (non-pooled) connection string. This DELETES all data in that database.
+
+on:
+  schedule:
+    - cron: "0 22 * * 0"
+  workflow_dispatch: {}
+
+jobs:
+  reseed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - run: pip install -r requirements.txt
+
+      - name: Migrate, then reset and seed
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_DIRECT }}
+          ENVIRONMENT: maintenance
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "DATABASE_URL_DIRECT secret is not set"; exit 1; fi
+          alembic upgrade head
+          python -m scripts.seed --reset --confirm

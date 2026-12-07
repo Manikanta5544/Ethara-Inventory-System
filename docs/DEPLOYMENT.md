@@ -1,0 +1,162 @@
+# Deployment runbook
+
+How Ethara Inventory runs in production, why it is built that way, and the exact
+steps to deploy it from scratch. Read the decisions once, then follow the steps.
+
+## 1. Architecture
+
+```
+ Recruiter's browser
+        │  HTTPS
+        ▼
+ ┌─────────────────┐   VITE_API_URL    ┌────────────────────────────┐
+ │ Vercel (static) │ ────────────────▶ │ Northflank service         │
+ │ React SPA       │   REST /api/v1    │ Docker: FastAPI + uvicorn  │
+ └─────────────────┘                   │ always-on, 1 instance      │
+                                       └─────────────┬──────────────┘
+                                                     │ psycopg2, TLS
+                                                     ▼
+                                       ┌────────────────────────────┐
+                                       │ Neon Postgres 16 (pooled)  │
+                                       │ region: Singapore          │
+                                       └────────────────────────────┘
+
+ GitHub Actions: CI (tests, migrations, container smoke test) · uptime check
+ every 30 min · weekly demo-data reset.
+```
+
+## 2. Decisions and the reasoning behind them
+
+| Decision | Choice | Why | Rejected |
+|---|---|---|---|
+| Backend host | **Northflank** free service, Docker | Always-on (no cold start for the flagship demo). The repo already ships a hardened Dockerfile and health checks. Row locking and connection pooling are designed for a long-lived process. | Render free (sleeps; its free Postgres expires after 30 days). Fly.io (no free tier). Cloud Run (card, cold starts, free quota priced on US regions). Cloudflare Workers (not a fit for SQLAlchemy + psycopg2). |
+| Database | **Neon** Postgres, Singapore | Free tier never expires. It scales to zero when idle and wakes in about a second. Plain Postgres, so nothing is locked to a vendor. Singapore is the nearest region to India. | Supabase (free projects pause after 7 days idle). Render Postgres (expires). |
+| Frontend | **Vercel** | Static SPA on a CDN, no sleeping. | none |
+| Connections | App uses Neon's **pooled** host; Alembic uses the **direct** host (`DIRECT_DATABASE_URL`) | Poolers are for application traffic; DDL belongs on a direct connection. | One URL for everything |
+| Migrations | Run on container start (`RUN_MIGRATIONS=true`) | Right for a single instance: deploy and schema stay in step. | See "Scaling out" for the multi-replica rule |
+| Concurrency | Row locks (`SELECT … FOR UPDATE`) taken in ascending id order, order row locked before cancel/delete | Prevents overselling, double stock restore and deadlocks. Proven by tests against real Postgres in CI. | Optimistic retries |
+| Public writes | No login; **per-IP write rate limit** + weekly data reset | A public demo needs frictionless clicking. The limiter bounds abuse; the reset heals the data. Authentication is a documented next step. | JWT/RBAC now (out of scope for the demo) |
+| Config safety | App refuses to start in production with localhost CORS or placeholder DB credentials | A misconfigured deploy fails loudly instead of serving broken CORS. | Silent defaults |
+| Probes | Readiness `/api/health/ready` (checks DB); liveness `/api/health/live` (no DB) | A database blip stops traffic but does not restart the container. | Single probe |
+
+## 3. Deploy step by step
+
+Accounts needed: GitHub, Neon, Northflank, Vercel. Placeholders look like `<THIS>`.
+
+### Step 1: Create the database (Neon)
+
+1. Create a project. Region **AWS Asia Pacific (Singapore)**, Postgres 16.
+2. Open **Connect**. Copy two connection strings, both with `sslmode=require`:
+   - **Direct** (pooling toggle off) → `<DIRECT_URL>`
+   - **Pooled** (pooling toggle on, host contains `-pooler`) → `<POOLED_URL>`
+3. Store them in a password manager. Never commit them.
+
+### Step 2: Create the schema and demo data (from your laptop, once)
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+export DATABASE_URL='<DIRECT_URL>'                     # PowerShell: $env:DATABASE_URL='<DIRECT_URL>'
+alembic upgrade head
+python -m scripts.seed
+```
+
+Expected last line: `Seeded 24 products (7 low stock), 12 customers, 34 orders.`
+
+### Step 3: Deploy the API (Northflank)
+
+1. Create a project, pick the region closest to India that is offered.
+2. **Add service → Combined service** (build and run from Git). Connect this repository.
+3. Build: **Dockerfile**, Dockerfile path `/backend/Dockerfile`, build context `/backend`.
+4. Networking: port **8000**, protocol **HTTP**, publicly exposed.
+5. Runtime environment variables (mark the two URLs as secrets):
+
+   | Variable | Value |
+   |---|---|
+   | `ENVIRONMENT` | `production` |
+   | `DATABASE_URL` | `<POOLED_URL>` |
+   | `DIRECT_DATABASE_URL` | `<DIRECT_URL>` |
+   | `FRONTEND_URL` | your Vercel URL, e.g. `https://ethara-inventory-system-six.vercel.app` |
+   | `WRITE_RATE_LIMIT_PER_MINUTE` | `60` |
+   | `RUN_MIGRATIONS` | `true` |
+   | `LOG_LEVEL` | `INFO` |
+
+6. Health checks: readiness HTTP `/api/health/ready` on 8000; liveness HTTP `/api/health/live` on 8000.
+7. Resources: choose the free plan. One instance only.
+8. Deploy. Copy the public URL → `<API_URL>` (no trailing slash).
+
+If the service crashes at start, read its logs first. A `Unsafe production configuration`
+message means `FRONTEND_URL` or `DATABASE_URL` is wrong. This is the guard doing its job.
+
+### Step 4: Point the frontend at the API (Vercel)
+
+1. Project **Settings → Environment Variables**: `VITE_API_URL` = `<API_URL>/api/v1` (Production).
+2. Redeploy the frontend. The value is baked in at build time, so a redeploy is required.
+3. `frontend/vercel.json` already adds the SPA rewrite, so refreshing `/orders/12` works.
+
+### Step 5: Turn on monitoring and the weekly reset (GitHub)
+
+Repository **Settings → Secrets and variables → Actions**:
+
+- Variables: `API_URL` = `<API_URL>`, `FRONTEND_URL` = your Vercel URL.
+- Secret: `DATABASE_URL_DIRECT` = `<DIRECT_URL>`.
+
+Then open **Actions → Uptime check → Run workflow** once to prove it is green.
+A failing run emails you, so you hear about an outage before a recruiter does.
+
+### Step 6: Verify (all must pass)
+
+```bash
+API=<API_URL>
+curl -fsS $API/api/health/ready                      # {"success":true,"data":{"status":"ready","db":"connected"}}
+curl -fsS $API/api/v1/dashboard                      # 24 products, 12 customers, 34 orders
+curl -fsS "$API/api/v1/products?low_stock=true"      # 7 items
+curl -s -o /dev/null -w "%{http_code}\n" $API/api/v1/orders/999999   # 404
+```
+
+In the browser: dashboard loads with data; create an order and watch the product's
+stock drop; cancel it and watch the stock return; refresh a deep link such as
+`/orders/1` (must not 404); open `<API_URL>/api/docs`.
+
+### Step 7: Replace the placeholder links in the README
+
+```bash
+grep -rn "REPLACE-ME-API-URL" README.md        # replace each with <API_URL>
+```
+
+Commit when `grep` finds nothing.
+
+### Step 8: Before you send the link to a recruiter
+
+1. Run **Actions → Uptime check → Run workflow** and confirm it is green.
+2. Open the frontend once in a private window.
+3. Optional: **Actions → Reset demo data** if the data looks messy (deletes all data and reseeds).
+
+## 4. Operations
+
+- **Deploy:** push to `main`. CI must pass first; Northflank and Vercel build from Git.
+- **Roll back:** redeploy the previous successful build from the Northflank or Vercel dashboard. Migrations here are additive; if you ship a destructive one, plan a manual downgrade.
+- **Rotate the DB password:** reset it in Neon, update `DATABASE_URL` and `DIRECT_DATABASE_URL` in Northflank and `DATABASE_URL_DIRECT` in GitHub, redeploy.
+- **Logs:** structured JSON with a request id (`X-Request-ID` response header), visible in the Northflank log view.
+- **Reset data:** Actions → **Reset demo data** (also runs weekly, Sunday 22:00 UTC).
+- **Neon wake-up:** after 5 idle minutes the first query takes about a second longer. `pool_pre_ping` and a 15 s connect timeout absorb it.
+
+### Scaling out
+
+Everything above assumes **one instance**. With more than one replica:
+
+1. Set `RUN_MIGRATIONS=false` and run `alembic upgrade head` once per release from CI.
+2. Move the write rate limiter's counters to Redis (it is in-memory per instance).
+
+## 5. Fallback: same image on another host
+
+The Docker image is host-independent. If Northflank's free tier changes, deploy `backend/` to
+Google Cloud Run (same environment variables, port from `$PORT`) or any Docker host and only
+update `API_URL` / `VITE_API_URL` and `FRONTEND_URL`. Nothing else changes.
+
+## 6. Known limitations
+
+- **No authentication.** Anyone with the URL can read and write. This is deliberate for a public demo, and it is mitigated, not solved, by the rate limit and weekly reset. JWT and role-based access are the next feature.
+- **In-memory rate limiter**, correct for one instance only (see Scaling out).
+- **Free-tier limits change.** Re-check Northflank's and Neon's current free limits before relying on them for anything beyond a portfolio demo.

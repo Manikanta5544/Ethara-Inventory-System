@@ -13,6 +13,7 @@ from app.core.logging_config import configure_logging
 from app.core.database import engine
 from app.exceptions.base import AppException
 from app.middleware.logging import AccessLogMiddleware
+from app.middleware.rate_limit import WriteRateLimitMiddleware
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.timing import TimingMiddleware
 
@@ -27,6 +28,10 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 
+# Added first so it is innermost: CORS wraps its 429s and the access log records them.
+app.add_middleware(
+    WriteRateLimitMiddleware, limit_per_minute=settings.WRITE_RATE_LIMIT_PER_MINUTE
+)
 app.add_middleware(AccessLogMiddleware)    # structured per-request log
 app.add_middleware(TimingMiddleware)       # X-Process-Time-Ms header
 app.add_middleware(RequestIDMiddleware)    # X-Request-ID header

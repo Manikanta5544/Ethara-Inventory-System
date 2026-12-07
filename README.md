@@ -24,11 +24,11 @@ https://ethara-inventory-system-six.vercel.app/
 
 **Backend API**
 
-https://ethara-inventory-api-wi5a.onrender.com
+https://REPLACE-ME-API-URL
 
 **Swagger Documentation**
 
-https://ethara-inventory-api-wi5a.onrender.com/api/docs
+https://REPLACE-ME-API-URL/api/docs
 
 **Docker Hub**
 
@@ -63,7 +63,7 @@ The backend is implemented with FastAPI using a layered architecture consisting 
 
 The frontend is built using React and Vite, leveraging TanStack Query for asynchronous server state management, React Hook Form with Zod validation for forms, and Tailwind CSS for a responsive user interface.
 
-The entire application is containerized using multi-stage Docker builds and orchestrated locally with Docker Compose. Continuous Integration is provided through GitHub Actions, while production deployments are hosted on Render (backend) and Vercel (frontend).
+The entire application is containerized using multi-stage Docker builds and orchestrated locally with Docker Compose. Continuous Integration is provided through GitHub Actions, while production runs on Northflank (backend container), Neon (PostgreSQL) and Vercel (frontend). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full deployment runbook and the reasoning behind each choice.
 
 ---
 
@@ -190,12 +190,12 @@ Beyond the functional requirements, the project includes several engineering pra
          ┌──────────────┴──────────────┐
          │                             │
          ▼                             ▼
-   Vercel Deployment             Render Deployment
+   Vercel Deployment           Northflank Deployment
      (React Frontend)            (FastAPI Backend)
          │                             │
          └──────────────┬──────────────┘
                         ▼
-                Render PostgreSQL
+                Neon PostgreSQL
 ```
 
 ---
@@ -368,7 +368,8 @@ This simplifies frontend integration while maintaining predictable API contracts
 | Docker Compose | Local orchestration |
 | Nginx | Production frontend server |
 | GitHub Actions | Continuous Integration |
-| Render | Backend hosting |
+| Northflank | Backend hosting (always-on container) |
+| Neon | Serverless PostgreSQL |
 | Vercel | Frontend hosting |
 | Docker Hub | Image registry |
 
@@ -572,7 +573,7 @@ All endpoints are versioned under
 Interactive documentation is available at
 
 ```
-https://ethara-inventory-api-wi5a.onrender.com/api/docs
+https://REPLACE-ME-API-URL/api/docs
 ```
 
 ---
@@ -812,7 +813,9 @@ npm run preview
 | DATABASE_URL | PostgreSQL connection string |
 | FRONTEND_URL | Allowed frontend origins |
 | ENVIRONMENT | development / production |
-| SECRET_KEY | Application secret |
+| DIRECT_DATABASE_URL | Optional non-pooled connection used only for migrations |
+| WRITE_RATE_LIMIT_PER_MINUTE | Max writes per client IP per minute (0 = off) |
+| RUN_MIGRATIONS | Container only: run `alembic upgrade head` on start (default true) |
 | LOG_LEVEL | Logging level |
 
 Example
@@ -823,8 +826,6 @@ DATABASE_URL=postgresql+psycopg2://username:password@localhost:5432/inventory_db
 FRONTEND_URL=http://localhost:5173
 
 ENVIRONMENT=development
-
-SECRET_KEY=change-this-secret
 
 LOG_LEVEL=INFO
 ```
@@ -840,7 +841,7 @@ VITE_API_URL=http://localhost:8000/api/v1
 Production example
 
 ```env
-VITE_API_URL=https://ethara-inventory-api-wi5a.onrender.com/api/v1
+VITE_API_URL=https://REPLACE-ME-API-URL/api/v1
 ```
 
 ---
@@ -998,12 +999,12 @@ https://ethara-inventory-system-six.vercel.app
 
 Platform
 
-Render
+Northflank (always-on Docker container)
 
 Deployment
 
 ```
-https://ethara-inventory-api-wi5a.onrender.com
+https://REPLACE-ME-API-URL
 ```
 
 ---
@@ -1012,7 +1013,7 @@ https://ethara-inventory-api-wi5a.onrender.com
 
 Platform
 
-Render PostgreSQL
+Neon PostgreSQL
 
 Features
 
@@ -1049,13 +1050,13 @@ GitHub Repository
 
         ▼
 
-Render (Backend)
+Northflank (Backend)
 
         │
 
         ▼
 
-Render PostgreSQL
+Neon PostgreSQL
 
         ▲
 
@@ -1173,7 +1174,7 @@ Future improvements
 
 - JWT authentication
 - RBAC
-- Rate limiting
+- Per-user rate limiting (a per-IP write limiter already protects the public demo)
 - HTTPS reverse proxy
 - Audit logging
 - Refresh tokens
@@ -1363,11 +1364,11 @@ https://ethara-inventory-system-six.vercel.app
 
 Backend
 
-https://ethara-inventory-api-wi5a.onrender.com
+https://REPLACE-ME-API-URL
 
 Swagger
 
-https://ethara-inventory-api-wi5a.onrender.com/api/docs
+https://REPLACE-ME-API-URL/api/docs
 
 Docker Hub
 
@@ -1394,7 +1395,7 @@ https://hub.docker.com/repository/docker/mani54/ethara-inventory-backend/general
 - ✅ CI pipeline
 - ✅ GitHub repository
 - ✅ Docker Hub image
-- ✅ Render deployment
+- ✅ Northflank + Neon deployment
 - ✅ Vercel deployment
 - ✅ Swagger documentation
 - ✅ Production-ready README

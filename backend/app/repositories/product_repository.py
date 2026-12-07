@@ -45,6 +45,11 @@ class ProductRepository(BaseRepository[Product]):
         return float(self.db.scalar(select(func.sum(Product.stock_quantity * Product.price))) or 0)
 
     def get_for_update(self, product_id: int) -> Product | None:
+        # populate_existing: always re-read the row after taking the lock, so a
+        # stale copy already in the session can never hide a concurrent change.
         return self.db.scalar(
-            select(Product).where(Product.id == product_id).with_for_update()
+            select(Product)
+            .where(Product.id == product_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )

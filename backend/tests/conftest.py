@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -8,13 +10,26 @@ from app.core.database import Base, get_db
 from app.main import app
 
 
-@pytest.fixture(scope="function")
-def db_engine():
-    engine = create_engine(
+# Set TEST_DATABASE_URL to run the whole suite against real Postgres (this is what
+# CI does). Without it the suite runs on in-memory SQLite, which is fast but has no
+# row locking, so the concurrency tests are skipped.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+
+
+def _make_engine():
+    if TEST_DATABASE_URL:
+        return create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
+    return create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+
+@pytest.fixture(scope="function")
+def db_engine():
+    engine = _make_engine()
+    Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     yield engine
     Base.metadata.drop_all(engine)
