@@ -12,8 +12,8 @@ settings = get_settings()
 
 config = context.config
 
-# Use DATABASE_URL from .env 
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# Migrations use DIRECT_DATABASE_URL when set (a non-pooled connection), else DATABASE_URL.
+config.set_main_option("sqlalchemy.url", settings.migration_database_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -25,7 +25,7 @@ def run_migrations_offline() -> None:
     """Run migrations in offline mode."""
 
     context.configure(
-        url=settings.DATABASE_URL,
+        url=settings.migration_database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         compare_type=True,
@@ -41,7 +41,7 @@ def run_migrations_online() -> None:
     """Run migrations in online mode."""
 
     connectable = create_engine(
-        settings.DATABASE_URL,
+        settings.migration_database_url,
         poolclass=pool.NullPool,
         future=True,
     )

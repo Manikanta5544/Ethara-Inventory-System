@@ -19,16 +19,20 @@ if settings.DATABASE_URL.startswith("sqlite"):
 else:
     engine = create_engine(
         settings.DATABASE_URL,
+        # Serverless Postgres (Neon) closes idle connections and scales to zero:
+        # test a connection before using it and recycle long-lived ones.
         pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=10,
+        pool_recycle=settings.DB_POOL_RECYCLE_SECONDS,
+        pool_size=settings.DB_POOL_SIZE,
+        max_overflow=settings.DB_MAX_OVERFLOW,
+        # A cold database can take a few seconds to wake; fail clearly after that.
+        connect_args={"connect_timeout": settings.DB_CONNECT_TIMEOUT_SECONDS},
     )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def get_db() -> Generator[Session, None, None]:
-    
     db = SessionLocal()
     try:
         yield db

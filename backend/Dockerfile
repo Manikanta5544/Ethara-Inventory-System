@@ -54,8 +54,8 @@ COPY --from=builder /opt/venv /opt/venv
 # Copy application
 COPY . .
 
-# Correct ownership
-RUN chown -R app:app /app
+# Correct ownership; entrypoint must be executable
+RUN chmod +x /app/docker-entrypoint.sh && chown -R app:app /app
 
 USER app
 
@@ -67,6 +67,8 @@ HEALTHCHECK \
     --timeout=5s \
     --start-period=20s \
     --retries=3 \
-    CMD curl --fail http://localhost:8000/api/health/ready || exit 1
+    CMD curl --fail "http://localhost:${PORT:-8000}/api/health/ready" || exit 1
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# RUN_MIGRATIONS=true (default) migrates on start: fine for one instance. With
+# several replicas set it to false and migrate once from CI instead.
+ENTRYPOINT ["/app/docker-entrypoint.sh"]

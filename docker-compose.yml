@@ -8,8 +8,8 @@ services:
     restart: unless-stopped
 
     environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: pass
+      POSTGRES_USER: inventory_user
+      POSTGRES_PASSWORD: inventory_pass
       POSTGRES_DB: inventory_db
 
     ports:

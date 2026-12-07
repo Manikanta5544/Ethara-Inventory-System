@@ -20,6 +20,15 @@ class OrderRepository(BaseRepository[Order]):
             .where(Order.id == order_id)
         )
 
+    def get_for_update(self, order_id: int) -> Order | None:
+        # No joined loads: Postgres cannot lock the nullable side of an outer join.
+        return self.db.scalar(
+            select(Order)
+            .where(Order.id == order_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
     def paginated_with_details(self, skip: int = 0, limit: int = 20) -> tuple[list[Order], int]:
         total = self.count()
         items = list(
