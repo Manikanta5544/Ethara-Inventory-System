@@ -25,6 +25,13 @@ steps to deploy it from scratch. Read the decisions once, then follow the steps.
  every 10 min + UptimeRobot · deep check twice a day · weekly demo-data reset.
 ```
 
+**Production environment**
+
+| | URL |
+|---|---|
+| Frontend | https://ethara-inventory-system-six.vercel.app |
+| API | https://ethara-inventory-api-wi5a.onrender.com (Swagger: `/api/docs`) |
+
 ## 2. Decisions and the reasoning behind them
 
 | Decision | Choice | Why | Rejected |
@@ -38,6 +45,9 @@ steps to deploy it from scratch. Read the decisions once, then follow the steps.
 | Public writes | No login; **per-IP write rate limit** + weekly data reset | A public demo needs frictionless clicking. The limiter bounds abuse; the reset heals the data. Authentication is a documented next step. | JWT/RBAC now (out of scope for the demo) |
 | Config safety | App refuses to start in production with localhost CORS or placeholder DB credentials | A misconfigured deploy fails loudly instead of serving broken CORS. | Silent defaults |
 | Probes and pings | Platform health check and keep-warm pings use `/api/health/live` (no DB). `/api/health/ready` (checks DB) is only for deep checks. | Pinging the database every few minutes would keep Neon awake 24/7 and exhaust its free compute hours. A DB blip also must not restart the container. | One probe for everything |
+| Cold starts | Frontend retries failed **GET** requests with backoff (3/6/10/15 s) and shows a "waking up" banner; writes are never retried | A sleeping free-tier backend takes about a minute to wake. Retrying idempotent reads turns that into a slow first load instead of an error page. Replaying a POST could create duplicate orders. | Longer timeout only; retrying everything |
+| Keep-alive budget | Two pingers (UptimeRobot every 5 min, GitHub Actions every 10 min) on `/api/health/live` only | Independent pingers survive one of them failing. Avoiding the database lets Neon scale to zero and stay inside its free compute hours. | One pinger; pinging `/ready` |
+| Verification | One script, `backend/scripts/smoke_live.py`, used by CI (against the container), by the twice-daily check (against production) and by hand | The same checks gate a release and monitor production, so they cannot drift apart. | Ad-hoc curl commands |
 
 ## 3. Deploy step by step
 
@@ -117,26 +127,21 @@ A failing deep check emails you, so you hear about an outage before a recruiter 
 ### Step 6: Verify (all must pass)
 
 ```bash
-API=<API_URL>
-curl -fsS $API/api/health/ready                      # {"success":true,"data":{"status":"ready","db":"connected"}}
-curl -fsS $API/api/v1/dashboard                      # 24 products, 12 customers, 34 orders
-curl -fsS "$API/api/v1/products?low_stock=true"      # 7 items
-curl -s -o /dev/null -w "%{http_code}\n" $API/api/v1/orders/999999   # 404
+python backend/scripts/smoke_live.py \
+  --api https://ethara-inventory-api-wi5a.onrender.com \
+  --frontend https://ethara-inventory-system-six.vercel.app
 ```
 
-In the browser: dashboard loads with data; create an order and watch the product's
-stock drop; cancel it and watch the stock return; refresh a deep link such as
-`/orders/1` (must not 404); open `<API_URL>/api/docs`.
+It waits up to two minutes for a sleeping API to wake, then checks health, database
+connectivity, demo data, the 404 response shape, CORS for the frontend origin (and
+that other origins are refused), the frontend, SPA deep links and security headers.
+Exit code 0 means everything required passed; warnings are listed but do not fail.
 
-### Step 7: Replace the placeholder links in the README
+Then in the browser: the dashboard loads with data; create an order and watch the
+product's stock drop; cancel it and watch the stock return; refresh a deep link such
+as `/orders/1`; open `<API_URL>/api/docs`.
 
-```bash
-grep -rn "REPLACE-ME-API-URL" README.md        # replace each with <API_URL>
-```
-
-Commit when `grep` finds nothing.
-
-### Step 8: Before you send the link to a recruiter
+### Step 7: Before you send the link to a recruiter
 
 1. Run **Actions → Uptime check → Run workflow** and confirm it is green.
 2. Open the frontend once in a private window.
@@ -149,7 +154,26 @@ Commit when `grep` finds nothing.
 - **Rotate the DB password:** reset it in Neon, update `DATABASE_URL` and `DIRECT_DATABASE_URL` in Render and `DATABASE_URL_DIRECT` in GitHub, redeploy.
 - **Logs:** structured JSON with a request id (`X-Request-ID` response header), visible in the Render log view.
 - **Reset data:** Actions → **Reset demo data** (also runs weekly, Sunday 22:00 UTC).
+- **Cold start:** if the API slept, the first request takes about a minute. The UI shows a banner and retries reads automatically; run `smoke_live.py` to wake it before a demo.
 - **Neon wake-up:** after 5 idle minutes the first query takes about a second longer. `pool_pre_ping` and a 15 s connect timeout absorb it.
+
+### When something is wrong
+
+| Symptom | Likely cause | Action |
+|---|---|---|
+| Site shows the "waking up" banner for more than 2 minutes | API did not wake, or crashed at start | Render logs. `Unsafe production configuration` means `FRONTEND_URL` or `DATABASE_URL` is wrong. |
+| Browser console shows a CORS error but the API is up | `FRONTEND_URL` on Render does not match the Vercel origin | Fix it (scheme and host, no trailing slash) and redeploy. `smoke_live.py` flags this. |
+| `/api/health/ready` fails, `/live` passes | Neon unreachable or credentials rotated | Neon console; check `DATABASE_URL` in Render. |
+| API suspended by Render | Monthly free hours or bandwidth exhausted, or another free service shares the workspace | Remove other free services from the workspace; wait for the new month. |
+| Writes return 429 | The per-IP write limit | Wait a minute, or raise `WRITE_RATE_LIMIT_PER_MINUTE`. |
+| Uptime emails stop arriving | GitHub disabled the schedule after 60 days without repository activity | Push a commit or run the workflow once. |
+
+### Repository and CI practice
+
+- **Scheduled workflows run only from the default branch.** Until a change to `uptime.yml` or `demo-reseed.yml` is merged into `main`, the old version keeps running.
+- Merge through pull requests only, with the CI checks required. In GitHub: Settings → Branches → add a rule for `main` (require a pull request and passing status checks).
+- Delete a branch once its pull request is merged, and start the next change on a fresh branch.
+- Secrets live in Render, Vercel and GitHub settings only. `.env` files are git-ignored; the `.env.example` files hold placeholders.
 
 ### Scaling out
 
@@ -168,6 +192,7 @@ update `API_URL` / `VITE_API_URL` and `FRONTEND_URL`. Nothing else changes.
 
 - **No authentication.** Anyone with the URL can read and write. This is deliberate for a public demo, and it is mitigated, not solved, by the rate limit and weekly reset. JWT and role-based access are the next feature.
 - **In-memory rate limiter**, correct for one instance only (see Scaling out).
+- **Writes are not retried on a cold start.** A POST that fails while the API is waking shows an error and the user retries; automatic replay could create duplicates. Reads retry automatically.
 - **Render free tier:** the filesystem is ephemeral (the app writes nothing to disk), Render may restart free services at any time, and if the monthly hours or bandwidth run out all free services in the workspace are suspended until the next month.
 - **Neon free tier:** it has a monthly compute-hour allowance, which is why keep-warm pings avoid the database.
 - **Free-tier limits change.** Re-check Render's and Neon's current free limits before relying on them for anything beyond a portfolio demo.

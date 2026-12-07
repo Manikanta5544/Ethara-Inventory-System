@@ -1,6 +1,7 @@
 import { BarChart3, LayoutDashboard, Package, ShoppingCart, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { cn } from "../../../lib/utils";
+import ServerWakingBanner from "../ui/ServerWakingBanner";
 
 const NAV = [
   { to: "/",          label: "Dashboard", icon: LayoutDashboard },
@@ -60,7 +61,10 @@ export function AppLayout({ children }) {
   return (
     <div className="flex min-h-screen">
       <Sidebar />
-      <main className="flex-1 min-w-0 overflow-y-auto">{children}</main>
+      <main className="flex-1 min-w-0 overflow-y-auto">
+        <ServerWakingBanner />
+        {children}
+      </main>
     </div>
   );
 }

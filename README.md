@@ -24,15 +24,32 @@ https://ethara-inventory-system-six.vercel.app/
 
 **Backend API**
 
-https://REPLACE-ME-API-URL
+https://ethara-inventory-api-wi5a.onrender.com
 
 **Swagger Documentation**
 
-https://REPLACE-ME-API-URL/api/docs
+https://ethara-inventory-api-wi5a.onrender.com/api/docs
 
 **Docker Hub**
 
 https://hub.docker.com/repository/docker/mani54/ethara-inventory-backend/general
+
+<details>
+<summary><b>How the live demo is run</b></summary>
+
+| Part | Service | Notes |
+|---|---|---|
+| Frontend | Vercel | Static React build with SPA rewrites and security headers |
+| API | Render (free, Docker) | Kept awake by two independent uptime pings that never touch the database |
+| Database | Neon PostgreSQL | Serverless, scales to zero when idle |
+| Monitoring | GitHub Actions + UptimeRobot | Failure emails; twice-daily end-to-end check |
+
+The demo has no login, so writes are rate limited per IP and the data resets weekly.
+If the API has been idle for a long time, the first load can take up to a minute: the
+UI shows a "waking up the server" banner and retries automatically instead of failing.
+Full runbook, decisions and trade-offs: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+</details>
 
 **GitHub Repository**
 
@@ -573,7 +590,7 @@ All endpoints are versioned under
 Interactive documentation is available at
 
 ```
-https://REPLACE-ME-API-URL/api/docs
+https://ethara-inventory-api-wi5a.onrender.com/api/docs
 ```
 
 ---
@@ -841,7 +858,7 @@ VITE_API_URL=http://localhost:8000/api/v1
 Production example
 
 ```env
-VITE_API_URL=https://REPLACE-ME-API-URL/api/v1
+VITE_API_URL=https://ethara-inventory-api-wi5a.onrender.com/api/v1
 ```
 
 ---
@@ -1004,7 +1021,7 @@ Render (Docker web service, free tier)
 Deployment
 
 ```
-https://REPLACE-ME-API-URL
+https://ethara-inventory-api-wi5a.onrender.com
 ```
 
 ---
@@ -1364,11 +1381,11 @@ https://ethara-inventory-system-six.vercel.app
 
 Backend
 
-https://REPLACE-ME-API-URL
+https://ethara-inventory-api-wi5a.onrender.com
 
 Swagger
 
-https://REPLACE-ME-API-URL/api/docs
+https://ethara-inventory-api-wi5a.onrender.com/api/docs
 
 Docker Hub
 
